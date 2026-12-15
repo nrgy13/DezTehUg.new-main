@@ -2,83 +2,60 @@ name: Deploy to VPS
 
 on:
   workflow_dispatch:
-    inputs:
-      branch:
-        description: 'Ветка для деплоя'
-        required: true
-        default: 'feature/crm'
-        type: string
-      run_migrations:
-        description: 'Применить новые миграции?'
-        required: true
-        default: false
-        type: boolean
 
 concurrency:
   group: deploy-prod
   cancel-in-progress: false
 
+permissions: {}
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     environment: production
     steps:
       - name: Setup SSH
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
 
-      - name: Configure SSH config (skip strict host check)
+      - name: Configure SSH with pinned Beget host key
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
-          mkdir -p ~/.ssh
-          cat > ~/.ssh/config <<EOF
+          set -euo pipefail
+          test "$VPS_HOST" = '62.113.98.179'
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$VPS_HOST ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIImINenUvMkdbAWOLOaC16WAtmum3wdwNEop6iviUOnB" > "$HOME/.ssh/dtu_known_hosts"
+          cat > "$HOME/.ssh/config" <<EOF
           Host vps
-            HostName ${{ secrets.VPS_HOST }}
+            HostName $VPS_HOST
             User root
-            StrictHostKeyChecking no
-            UserKnownHostsFile /dev/null
+            BatchMode yes
+            StrictHostKeyChecking yes
+            HostKeyAlgorithms ssh-ed25519
+            UserKnownHostsFile ~/.ssh/dtu_known_hosts
+            GlobalKnownHostsFile /dev/null
+            ForwardAgent no
             ConnectTimeout 30
             ServerAliveInterval 15
           EOF
-          chmod 600 ~/.ssh/config
+          chmod 600 "$HOME/.ssh/config" "$HOME/.ssh/dtu_known_hosts"
 
       - name: Pull and rebuild on VPS
         run: |
-          ssh vps "set -e
-            cd /opt/deztech-crm
-            echo '── git fetch + reset ──'
-            git fetch origin '${{ inputs.branch }}'
-            git reset --hard 'origin/${{ inputs.branch }}'
-            echo '── docker build ──'
-            docker compose -f docker-compose.prod.yml --env-file .env build app
-            echo '── docker up ──'
-            docker compose -f docker-compose.prod.yml --env-file .env up -d --force-recreate app
-          "
-
-      - name: Apply migrations
-        if: ${{ inputs.run_migrations }}
-        run: |
-          ssh vps "set -e
-            cd /opt/deztech-crm
-            for f in drizzle/migrations/*.sql; do
-              fname=\$(basename \"\$f\")
-              echo \"-- Applying \$fname --\"
-              docker cp \"\$f\" deztech-crm-postgres:/tmp/m.sql
-              docker exec -i deztech-crm-postgres psql -U deztech deztech_crm -f /tmp/m.sql
-            done
-          "
+          set -euo pipefail
+          ssh vps 'git-fetch feature/crm'
+          ssh vps 'deploy-app'
 
       - name: Health check
         run: |
           for i in 1 2 3 4 5; do
-            if curl -sf https://crm.xn--c1abdaj0ewa6e.xn--p1ai/api/health 2>/dev/null \
-               || curl -sf https://crm.xn--c1abdaj0ewa6e.xn--p1ai/login >/dev/null 2>&1; then
-              echo "✅ App responds"
+            if ssh vps 'health'; then
               exit 0
             fi
-            echo "Attempt $i/5 failed, retry in 10s..."
             sleep 10
           done
-          echo "❌ App not responding after deploy"
+          echo 'CRM did not pass the post-deploy health check' >&2
           exit 1
