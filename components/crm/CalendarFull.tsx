@@ -19,6 +19,7 @@ import { WorkOrderRescheduleButton } from '@/components/crm/WorkOrderRescheduleB
 import { WorkOrderPricingButton } from '@/components/crm/WorkOrderPricingButton';
 import {
   WorkOrderCloseButton,
+  WorkOrderDeleteButton,
   WorkOrderDuplicateButton,
   WorkOrderEditButton,
   WorkOrderOpenLink,
@@ -765,6 +766,10 @@ function VisitsList({
                   <WorkOrderOpenLink workLogId={e.id} />
                   <WorkOrderEditButton workLogId={e.id} />
                   <WorkOrderCloseButton
+                    workLogId={e.id}
+                    status={e.status as 'planned' | 'in_progress' | 'completed'}
+                  />
+                  <WorkOrderDeleteButton
                     workLogId={e.id}
                     status={e.status as 'planned' | 'in_progress' | 'completed'}
                   />
