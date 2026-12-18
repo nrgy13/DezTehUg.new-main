@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { CheckCircle2, Copy, Eye, Loader2, Pencil } from 'lucide-react';
+import { CheckCircle2, Copy, Eye, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   Dialog,
@@ -20,6 +20,7 @@ import {
   type WorkOrderEditData,
 } from '@/app/(crm)/manager/calendar/work-order-edit-actions';
 import {
+  deleteWorkOrder,
   getWorkOrderDuplicateData,
   type WorkOrderDuplicateData,
 } from '@/app/(crm)/manager/calendar/work-order-actions';
@@ -252,6 +253,85 @@ export function WorkOrderCloseButton({
               </button>
               <CyberpunkButton variant="primary" onClick={() => confirm()} disabled={isPending}>
                 {isPending ? 'Закрываю…' : 'Закрыть наряд'}
+              </CyberpunkButton>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/**
+ * «Удалить наряд» — только для запланированного (сервер возвращает отказ для
+ * in_progress/completed, здесь лишь не показываем кнопку зря). Диалог с
+ * подтверждением: удаление необратимо, наряд уносит с собой услуги и чеклист.
+ */
+export function WorkOrderDeleteButton({
+  workLogId,
+  status,
+  variant = 'icon',
+}: {
+  workLogId: string;
+  status: 'planned' | 'in_progress' | 'completed';
+  variant?: 'icon' | 'button';
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [isPending, startTransition] = useTransition();
+
+  if (status !== 'planned') return null;
+
+  function confirm() {
+    startTransition(async () => {
+      const res = await deleteWorkOrder(workLogId);
+      if (res.ok) {
+        toast.success('Наряд удалён');
+        setOpen(false);
+        router.refresh();
+      } else {
+        toast.error(res.error);
+      }
+    });
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={variant === 'icon' ? iconBtn : textBtn}
+        title="Удалить наряд (только запланированный)"
+        aria-label="Удалить наряд"
+      >
+        <Trash2 className={variant === 'icon' ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
+        {variant === 'button' && 'Удалить'}
+      </button>
+      {open && (
+        <Dialog open onOpenChange={(o) => !o && !isPending && setOpen(false)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="font-orbitron uppercase tracking-wide">
+                Удалить наряд
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3 text-sm">
+              <p className="text-content-secondary">
+                Наряд ещё не начат. Он будет удалён вместе с услугами и чеклистом —
+                безвозвратно. Договор и остальные наряды не затрагиваются.
+              </p>
+            </div>
+            <DialogFooter>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                disabled={isPending}
+                className="px-4 py-2 text-sm text-content-secondary hover:text-content-primary"
+              >
+                Отмена
+              </button>
+              <CyberpunkButton variant="primary" onClick={() => confirm()} disabled={isPending}>
+                {isPending ? 'Удаляю…' : 'Удалить наряд'}
               </CyberpunkButton>
             </DialogFooter>
           </DialogContent>
